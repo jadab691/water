@@ -12,6 +12,7 @@ import {
   getLocalCups,
   getLocalProfile,
   getTodayWaterLogs,
+  updateLocalWaterLog,
   type LocalCup,
 } from "@/utils/localDatabase";
 import {
@@ -45,6 +46,7 @@ const Home = () => {
   const clerkUserId = user?.id || "";
 
   const [modalVisible, setModalVisible] = useState(false);
+  const [editingLog, setEditingLog] = useState<WaterLog | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const prevPercentageRef = useRef<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -152,8 +154,42 @@ const Home = () => {
       Alert.alert("Error", "Please enter a valid amount.");
       return;
     }
+    if (editingLog) {
+      void updateWaterLog(editingLog, volume, note ?? "");
+      setEditingLog(null);
+      return;
+    }
     setModalVisible(false);
     void logWater(volume, note ?? "");
+  };
+
+  const handleEditLog = (log: WaterLog) => {
+    setEditingLog(log);
+  };
+
+  const updateWaterLog = async (
+    log: WaterLog,
+    amountMl: number,
+    notes: string,
+  ) => {
+    try {
+      const updated = await updateLocalWaterLog(
+        clerkUserId,
+        log.id,
+        amountMl,
+        notes,
+      );
+      if (!updated) {
+        Alert.alert("Error", "This water log could not be found.");
+        return;
+      }
+      const logs = await getTodayWaterLogs(clerkUserId);
+      setWaterLogs(logs);
+      setDailyStats(calculateDailyStats(logs, dailyGoal));
+    } catch (error) {
+      console.error("Error updating water log:", error);
+      Alert.alert("Error", "Unable to update this water log on your device.");
+    }
   };
 
   const handleDeleteLog = (log: WaterLog) => {
@@ -380,6 +416,7 @@ const Home = () => {
                   key={log.id}
                   amount={`${log.amount_ml} ml`}
                   time={formatTime(log.logged_at)}
+                  onEdit={() => handleEditLog(log)}
                   onDelete={() => handleDeleteLog(log)}
                 />
               ))}
@@ -392,11 +429,19 @@ const Home = () => {
         </View>
 
         <CustomAmountModal
-          visible={modalVisible}
-          onClose={() => setModalVisible(false)}
+          key={editingLog ? `edit-${editingLog.id}` : "add-custom"}
+          visible={modalVisible || editingLog !== null}
+          onClose={() => {
+            setModalVisible(false);
+            setEditingLog(null);
+          }}
           onAdd={handleAddCustomWater}
           unit={"ml"}
-          showNote={false}
+          showNote={editingLog !== null}
+          initialAmount={editingLog ? editingLog.amount_ml.toString() : ""}
+          initialNote={editingLog?.notes ?? ""}
+          title={editingLog ? "Edit Water Entry" : "Add Custom Amount"}
+          actionLabel={editingLog ? "Save Changes" : "Add Water"}
         />
       </View>
     </ScrollView>

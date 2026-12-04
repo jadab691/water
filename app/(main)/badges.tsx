@@ -10,11 +10,13 @@ import {
 import Text from "@/components/Text";
 import { useAppAuth } from "@/utils/auth";
 import {
+  getLocalCloudRecords,
   getLocalProfile,
   getLocalWaterLogs,
 } from "@/utils/localDatabase";
 import {
   buildStreakAchievements,
+  mergeCloudStreakAchievements,
   type StreakAchievement,
 } from "@/utils/offlineLogic";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -227,12 +229,18 @@ export default function Badges() {
     }
 
     try {
-      const [profile, logs] = await Promise.all([
+      const [profile, logs, cloudAchievements] = await Promise.all([
         getLocalProfile(clerkUserId),
         getLocalWaterLogs(clerkUserId),
+        getLocalCloudRecords(clerkUserId, "achievements"),
       ]);
       setBadges(
-        buildBadges(buildStreakAchievements(logs, profile.dailyGoalMl)),
+        buildBadges(
+          mergeCloudStreakAchievements(
+            buildStreakAchievements(logs, profile.dailyGoalMl),
+            cloudAchievements,
+          ),
+        ),
       );
     } catch (error) {
       console.error("Error loading achievements:", error);

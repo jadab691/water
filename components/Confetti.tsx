@@ -1,5 +1,5 @@
 import * as Haptics from "expo-haptics";
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Animated,
   Dimensions,
@@ -52,7 +52,7 @@ export default function Confetti({
   onComplete,
   count = 65,
 }: ConfettiProps) {
-  const particlesRef = useRef<Particle[]>([]);
+  const [particles, setParticles] = useState<Particle[]>([]);
 
   useEffect(() => {
     if (!trigger) return;
@@ -99,7 +99,7 @@ export default function Confetti({
       };
     });
 
-    particlesRef.current = newParticles;
+    const particleTimer = setTimeout(() => setParticles(newParticles), 0);
 
     // Run parallel particle animations
     const animations = newParticles.map((p) =>
@@ -117,15 +117,17 @@ export default function Confetti({
     Animated.parallel(animations).start(() => {
       if (onComplete) onComplete();
     });
+
+    return () => clearTimeout(particleTimer);
   }, [trigger, count, onComplete]);
 
-  if (!trigger || particlesRef.current.length === 0) {
+  if (!trigger || particles.length === 0) {
     return null;
   }
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {particlesRef.current.map((p) => {
+      {particles.map((p) => {
         // Interpolate horizontal position with gentle sway
         const translateX = p.anim.interpolate({
           inputRange: [0, 0.25, 0.6, 1],

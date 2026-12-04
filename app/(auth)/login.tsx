@@ -543,6 +543,12 @@ const Login = () => {
               : "Login your account to continue using "}
             <Text className="font-bold">Smart Hydrate</Text>
           </Text>
+          {!isSecondFactorStep && (
+            <Text className="text-center text-xs text-[#71717A] px-8">
+              Signing in requires internet. Previously authenticated sessions
+              can reopen offline when Clerk restores them.
+            </Text>
+          )}
         </View>
 
         <View className="flex flex-col gap-5 w-full">
