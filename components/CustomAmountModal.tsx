@@ -15,6 +15,10 @@ interface CustomAmountModalProps {
   onAdd: (amount: string, note?: string) => void;
   unit?: string;
   showNote?: boolean;
+  initialAmount?: string;
+  initialNote?: string;
+  title?: string;
+  actionLabel?: string;
 }
 
 export default function CustomAmountModal({
@@ -23,9 +27,13 @@ export default function CustomAmountModal({
   onAdd,
   unit = "ml",
   showNote = true,
+  initialAmount = "",
+  initialNote = "",
+  title = "Add Custom Amount",
+  actionLabel = "Add Water",
 }: CustomAmountModalProps) {
-  const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
+  const [amount, setAmount] = useState(initialAmount);
+  const [note, setNote] = useState(initialNote);
 
   const handleAdd = () => {
     if (amount) {
@@ -71,7 +79,7 @@ export default function CustomAmountModal({
               className="text-[#27272A] text-xl text-center"
               font="fustat-bold"
             >
-              Add Custom Amount
+              {title}
             </Text>
 
             {/* Form */}
@@ -112,7 +120,7 @@ export default function CustomAmountModal({
                   className="bg-[#0090C8] rounded-2xl px-6 py-4 items-center"
                 >
                   <Text className="text-white text-base" font="fustat-semibold">
-                    Add Water
+                    {actionLabel}
                   </Text>
                 </TouchableOpacity>
 

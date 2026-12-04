@@ -162,6 +162,44 @@ export const buildStreakAchievements = (
   });
 };
 
+export const mergeCloudStreakAchievements = (
+  localAchievements: StreakAchievement[],
+  cloudRecords: Record<string, unknown>[],
+): StreakAchievement[] => {
+  const cloudById = new Map(
+    cloudRecords.map((record) => [
+      String(record.badge_id ?? record.badgeId ?? record.id ?? ""),
+      record,
+    ]),
+  );
+  return localAchievements.map((local) => {
+    const cloud = cloudById.get(local.badgeId);
+    if (!cloud) return local;
+    const cloudProgress = Number(cloud.progress);
+    const progress = Number.isFinite(cloudProgress)
+      ? Math.max(local.progress, cloudProgress)
+      : local.progress;
+    const cloudUnlockDate =
+      typeof cloud.unlock_date === "string"
+        ? cloud.unlock_date
+        : typeof cloud.unlocked_at === "string"
+          ? cloud.unlocked_at
+          : undefined;
+    return {
+      ...local,
+      progress: Math.min(progress, local.target),
+      completed:
+        local.completed ||
+        cloud.completed === true ||
+        cloud.is_completed === true ||
+        cloud.unlocked === true,
+      ...((local.unlockDate || cloudUnlockDate)
+        ? { unlockDate: local.unlockDate ?? cloudUnlockDate }
+        : {}),
+    };
+  });
+};
+
 export const generateOfflineGoalSuggestion = ({
   dailyGoalMl,
   weightKg,

@@ -1,6 +1,12 @@
 import { useAuth as useClerkAuth, useUser as useClerkUser } from "@clerk/clerk-expo";
 import * as SecureStore from "expo-secure-store";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 
 export type AppUser = {
   id: string;
@@ -10,6 +16,7 @@ export type AppUser = {
   primaryEmailAddress?: { emailAddress: string };
   hasImage?: boolean;
   imageUrl?: string;
+  createdAt?: string | null;
   update?: (data: any) => Promise<any>;
 };
 
@@ -17,6 +24,7 @@ type AuthContextType = {
   isSignedIn: boolean;
   isLoaded: boolean;
   user: AppUser | null;
+  getSessionToken: () => Promise<string | null>;
   signOut: () => Promise<void>;
 };
 
@@ -24,6 +32,7 @@ const AuthContext = createContext<AuthContextType>({
   isSignedIn: false,
   isLoaded: false,
   user: null,
+  getSessionToken: async () => null,
   signOut: async () => {},
 });
 
@@ -31,8 +40,13 @@ const OFFLINE_USER_KEY = "smart-hydrate.offline-user";
 const CLERK_LOAD_TIMEOUT_MS = 5000;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const clerkAuth = useClerkAuth({ treatPendingAsSignedOut: false });
-  const clerkUser = useClerkUser();
+  const {
+    getToken: getClerkSessionToken,
+    isLoaded: clerkIsLoaded,
+    isSignedIn: clerkIsSignedIn,
+    signOut: clerkSignOut,
+  } = useClerkAuth({ treatPendingAsSignedOut: false });
+  const { user: clerkUser, isLoaded: clerkUserIsLoaded } = useClerkUser();
   const [cachedUser, setCachedUser] = useState<AppUser | null>(null);
   const [offlineUserLoaded, setOfflineUserLoaded] = useState(false);
   const [clerkLoadTimedOut, setClerkLoadTimedOut] = useState(false);
@@ -62,6 +76,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               typeof parsed.primaryEmailAddress.emailAddress === "string"
                 ? parsed.primaryEmailAddress
                 : undefined,
+            createdAt:
+              typeof parsed.createdAt === "string" &&
+              Number.isFinite(Date.parse(parsed.createdAt))
+                ? parsed.createdAt
+                : null,
           });
         } catch (error) {
           console.error("Could not read the saved offline user:", error);
@@ -80,48 +99,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (clerkAuth.isLoaded) {
-      return;
-    }
+    if (clerkIsLoaded && clerkUserIsLoaded) return;
 
     const timeout = setTimeout(
       () => setClerkLoadTimedOut(true),
       CLERK_LOAD_TIMEOUT_MS,
     );
     return () => clearTimeout(timeout);
-  }, [clerkAuth.isLoaded]);
+  }, [clerkIsLoaded, clerkUserIsLoaded]);
 
-  const clerkUserId = clerkUser.user?.id;
+  useEffect(() => {
+    if (!clerkIsLoaded || clerkIsSignedIn !== false) return;
+
+    SecureStore.deleteItemAsync(OFFLINE_USER_KEY)
+      .then(() => setCachedUser(null))
+      .catch((error: unknown) => {
+        console.error("Could not clear the signed-out offline user:", error);
+      });
+  }, [clerkIsLoaded, clerkIsSignedIn]);
+
+  const clerkUserId = clerkUser?.id;
   // const users = usestate[name , setName]
-  const clerkFirstName = clerkUser.user?.firstName || "User";
-  const clerkLastName = clerkUser.user?.lastName || "";
+  const clerkFirstName = clerkUser?.firstName || "User";
+  const clerkLastName = clerkUser?.lastName || "";
   const clerkFullName =
-    clerkUser.user?.fullName || clerkUser.user?.firstName || "User";
-  const clerkEmail = clerkUser.user?.primaryEmailAddress?.emailAddress;
+    clerkUser?.fullName || clerkUser?.firstName || "User";
+  const clerkEmail = clerkUser?.primaryEmailAddress?.emailAddress;
+  const clerkCreatedAt = clerkUser?.createdAt?.toISOString() ?? null;
 
-  const clerkAppUser: AppUser | null = clerkUser.user
+  const clerkAppUser: AppUser | null = clerkUser
     ? {
-        id: clerkUser.user.id,
+        id: clerkUser.id,
         firstName: clerkFirstName,
         lastName: clerkLastName,
         fullName: clerkFullName,
         primaryEmailAddress: clerkEmail
           ? { emailAddress: clerkEmail }
           : undefined,
-        hasImage: Boolean(clerkUser.user.hasImage),
-        imageUrl: clerkUser.user.imageUrl,
-        update: (data: any) => clerkUser.user!.update(data),
+        hasImage: Boolean(clerkUser.hasImage),
+        imageUrl: clerkUser.imageUrl,
+        createdAt: clerkCreatedAt,
+        update: (data: any) => clerkUser.update(data),
       }
     : null;
 
   useEffect(() => {
-    if (!clerkAuth.isSignedIn || !clerkUserId) return;
+    if (!clerkIsSignedIn || !clerkUserId) return;
 
     const offlineProfile: AppUser = {
       id: clerkUserId,
       firstName: clerkFirstName,
       lastName: clerkLastName,
       fullName: clerkFullName,
+      createdAt: clerkCreatedAt,
       primaryEmailAddress: clerkEmail
         ? { emailAddress: clerkEmail }
         : undefined,
@@ -133,31 +163,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.error("Could not save the offline user:", error);
       });
   }, [
-    clerkAuth.isSignedIn,
+    clerkIsSignedIn,
     clerkUserId,
     clerkFirstName,
     clerkLastName,
     clerkFullName,
     clerkEmail,
+    clerkCreatedAt,
   ]);
 
   const signOut = async () => {
-    if (clerkAuth.isSignedIn) {
-      await clerkAuth.signOut();
+    if (clerkIsSignedIn) {
+      await clerkSignOut();
     }
     setCachedUser(null);
     await SecureStore.deleteItemAsync(OFFLINE_USER_KEY);
   };
 
-  const user = clerkAppUser ?? (clerkAuth.isSignedIn ? null : cachedUser);
+  const useOfflineIdentity =
+    !clerkIsLoaded &&
+    clerkLoadTimedOut &&
+    !clerkIsSignedIn &&
+    cachedUser !== null;
+  const user = clerkAppUser ?? (useOfflineIdentity ? cachedUser : null);
+  const getSessionToken = useCallback(async () => {
+    if (!clerkIsLoaded || !clerkIsSignedIn) return null;
+    return getClerkSessionToken();
+  }, [clerkIsLoaded, clerkIsSignedIn, getClerkSessionToken]);
 
   return (
     <AuthContext.Provider
       value={{
-        isSignedIn: Boolean(clerkAuth.isSignedIn || cachedUser),
+        isSignedIn: Boolean(clerkIsSignedIn || useOfflineIdentity),
         isLoaded:
-          offlineUserLoaded && (clerkAuth.isLoaded || clerkLoadTimedOut),
+          offlineUserLoaded &&
+          ((clerkIsLoaded && clerkUserIsLoaded) || clerkLoadTimedOut),
         user,
+        getSessionToken,
         signOut,
       }}
     >

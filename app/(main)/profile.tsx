@@ -16,6 +16,7 @@ import { useAppAuth } from "@/utils/auth";
 import {
   addLocalCup,
   deleteLocalCup,
+  getLocalCloudRecords,
   getLocalCups,
   getLocalProfile,
   getLocalWaterLogs,
@@ -23,7 +24,10 @@ import {
   type LocalCup,
   type LocalProfile,
 } from "@/utils/localDatabase";
-import { buildStreakAchievements } from "@/utils/offlineLogic";
+import {
+  buildStreakAchievements,
+  mergeCloudStreakAchievements,
+} from "@/utils/offlineLogic";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect } from "expo-router";
@@ -118,12 +122,16 @@ export default function Profile() {
     }
 
     try {
-      const [profile, localCups, logs] = await Promise.all([
+      const [profile, localCups, logs, cloudAchievements] = await Promise.all([
         getLocalProfile(clerkUserId),
         getLocalCups(clerkUserId),
         getLocalWaterLogs(clerkUserId),
+        getLocalCloudRecords(clerkUserId, "achievements"),
       ]);
-      const unlocked = buildStreakAchievements(logs, profile.dailyGoalMl)
+      const unlocked = mergeCloudStreakAchievements(
+        buildStreakAchievements(logs, profile.dailyGoalMl),
+        cloudAchievements,
+      )
         .filter((achievement) => achievement.completed)
         .map((achievement) => ({
           icon: getAchievementIcon(achievement.title),
@@ -133,7 +141,9 @@ export default function Profile() {
             : "",
         }));
 
-      setProfileName(clerkFullName || clerkFirstName || "");
+      setProfileName(
+        profile.fullName || clerkFullName || clerkFirstName || "",
+      );
       setGender(profile.gender ?? "");
       setWeight(profile.weightKg);
       setWeightInput(profile.weightKg?.toString() ?? "");
@@ -346,17 +356,22 @@ export default function Profile() {
       return;
     }
 
-    if (!user?.update) {
-      Alert.alert("Error", "Your Clerk profile is not available.");
-      return;
-    }
-
     setIsSavingProfile(true);
     try {
       const parts = editName.trim().split(/\s+/);
       const firstName = parts[0] || "";
       const lastName = parts.length > 1 ? parts.slice(1).join(" ") : "";
-      await user.update({ firstName, lastName });
+      const localProfile = await getLocalProfile(clerkUserId);
+      await updateLocalProfile(clerkUserId, {
+        ...localProfile,
+        fullName: editName.trim(),
+      });
+
+      if (user?.update) {
+        await user.update({ firstName, lastName }).catch((error: unknown) => {
+          console.warn("Could not update Clerk profile name while offline:", error);
+        });
+      }
       setProfileName(editName.trim());
       setShowEditProfileModal(false);
       Alert.alert("Success", "Profile updated successfully!");
